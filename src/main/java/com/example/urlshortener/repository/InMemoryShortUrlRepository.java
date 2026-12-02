@@ -4,6 +4,8 @@ import com.example.urlshortener.domain.ShortUrl;
 import org.springframework.stereotype.Repository;
 
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -17,9 +19,13 @@ public class InMemoryShortUrlRepository {
     private final SecureRandom random = new SecureRandom();
 
     public ShortUrl save(String destinationUrl) {
+        return save(destinationUrl, null);
+    }
+
+    public ShortUrl save(String destinationUrl, Instant expiresAt) {
         while (true) {
             String code = newCode();
-            ShortUrl url = new ShortUrl(code, destinationUrl);
+            ShortUrl url = new ShortUrl(code, destinationUrl, expiresAt);
             if (urls.putIfAbsent(code, url) == null) {
                 return url;
             }
@@ -30,14 +36,29 @@ public class InMemoryShortUrlRepository {
         return Optional.ofNullable(urls.get(code));
     }
 
-    /** Atomically resolves an existing URL and records its redirect click. */
-    public Optional<ShortUrl> recordClick(String code) {
+    /**
+     * Resolves a URL and records a click only if it has not expired at {@code now}.
+     * Unknown codes and expired URLs are represented by distinct outcomes.
+     */
+    public RedirectResult recordClick(String code, Instant now) {
+        Objects.requireNonNull(now, "now");
         ShortUrl url = urls.get(code);
         if (url == null) {
-            return Optional.empty();
+            return RedirectResult.unknown();
+        }
+        if (url.getExpiresAt() != null && !url.getExpiresAt().isAfter(now)) {
+            return RedirectResult.expired(url);
         }
         url.recordClick();
-        return Optional.of(url);
+        return RedirectResult.redirected(url);
+    }
+
+    /** Compatibility overload for callers that do not supply a time. */
+    public Optional<ShortUrl> recordClick(String code) {
+        RedirectResult result = recordClick(code, Instant.now());
+        return result.status() == RedirectStatus.REDIRECTED
+                ? Optional.of(result.url())
+                : Optional.empty();
     }
 
     private String newCode() {
@@ -46,5 +67,32 @@ public class InMemoryShortUrlRepository {
             code.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
         }
         return code.toString();
+    }
+
+    public enum RedirectStatus {
+        REDIRECTED,
+        EXPIRED,
+        UNKNOWN
+    }
+
+    public record RedirectResult(RedirectStatus status, ShortUrl url) {
+        public RedirectResult {
+            Objects.requireNonNull(status, "status");
+            if (status != RedirectStatus.UNKNOWN) {
+                Objects.requireNonNull(url, "url");
+            }
+        }
+
+        private static RedirectResult redirected(ShortUrl url) {
+            return new RedirectResult(RedirectStatus.REDIRECTED, url);
+        }
+
+        private static RedirectResult expired(ShortUrl url) {
+            return new RedirectResult(RedirectStatus.EXPIRED, url);
+        }
+
+        private static RedirectResult unknown() {
+            return new RedirectResult(RedirectStatus.UNKNOWN, null);
+        }
     }
 }

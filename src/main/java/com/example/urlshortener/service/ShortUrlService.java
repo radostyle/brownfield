@@ -7,6 +7,9 @@ import org.springframework.stereotype.Service;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -21,12 +24,35 @@ public class ShortUrlService {
         this.baseAddress = normalizeBaseAddress(baseAddress);
     }
 
+    /** Creates a short URL that does not expire. */
     public ShortUrl create(String destinationUrl) {
-        return repository.save(validateDestinationUrl(destinationUrl));
+        return create(destinationUrl, null);
+    }
+
+    /** Creates a short URL with an optional ISO-8601 expiry containing an explicit offset. */
+    public ShortUrl create(String destinationUrl, String expiresAt) {
+        String validatedDestination = validateDestinationUrl(destinationUrl);
+        Instant expiry = parseExpiry(expiresAt);
+        return repository.save(validatedDestination, expiry);
     }
 
     public String getShortUrl(ShortUrl url) {
         return baseAddress + "/" + url.getCode();
+    }
+
+    private static Instant parseExpiry(String value) {
+        if (value == null) {
+            return null;
+        }
+        if (value.isBlank()) {
+            throw new IllegalArgumentException("Expiry must be an ISO-8601 timestamp with an explicit timezone");
+        }
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (DateTimeParseException exception) {
+            throw new IllegalArgumentException(
+                    "Expiry must be an ISO-8601 timestamp with an explicit timezone", exception);
+        }
     }
 
     private static String validateDestinationUrl(String value) {

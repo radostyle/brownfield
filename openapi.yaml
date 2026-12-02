@@ -1,0 +1,138 @@
+openapi: 3.0.3
+info:
+  title: Spring Boot URL Shortener API
+  version: 1.0.0
+  description: API documentation for the existing URL shortener.
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/urls:
+    post:
+      summary: Create a short URL
+      description: >-
+        Creates a short URL in the in-memory store. `expiresAt` may be omitted or
+        null for a link that does not expire. When supplied, it must be an
+        ISO-8601 timestamp with an explicit timezone; the response represents
+        the expiry normalized to UTC.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - destinationUrl
+              properties:
+                destinationUrl:
+                  type: string
+                  format: uri
+                  description: Must be a non-blank absolute HTTP or HTTPS URL.
+                  example: https://example.com/page
+                expiresAt:
+                  type: string
+                  nullable: true
+                  description: Optional ISO-8601 timestamp with an explicit timezone.
+                  example: '2026-12-31T18:59:59-05:00'
+      responses:
+        '201':
+          description: Short URL created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - destinationUrl
+                  - expiresAt
+                  - shortUrl
+                properties:
+                  code:
+                    type: string
+                    example: aB12cD
+                  destinationUrl:
+                    type: string
+                    format: uri
+                    example: https://example.com/page
+                  expiresAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                    description: Null when the link does not expire; otherwise normalized to UTC.
+                    example: '2026-12-31T23:59:59Z'
+                  shortUrl:
+                    type: string
+                    format: uri
+                    example: http://localhost:8080/aB12cD
+        '400':
+          description: >-
+            Invalid request, including a blank, malformed, or non-HTTP(S)
+            destination URL, or an expiry that is not a valid ISO-8601 timestamp
+            with an explicit timezone.
+  /{code}:
+    get:
+      summary: Redirect to the destination URL
+      description: >-
+        A live link returns a redirect and increments its click count. An
+        expired link does not increment its click count.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Short URL code.
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Live link; the click count is incremented.
+          headers:
+            Location:
+              description: Destination URL.
+              schema:
+                type: string
+                format: uri
+        '404':
+          description: Unknown short code.
+        '410':
+          description: Link has expired; its click count is not incremented.
+  /api/urls/{code}/stats:
+    get:
+      summary: Get click statistics
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Short URL code.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Statistics for the short URL.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - destinationUrl
+                  - expiresAt
+                  - clickCount
+                properties:
+                  code:
+                    type: string
+                    example: aB12cD
+                  destinationUrl:
+                    type: string
+                    format: uri
+                    example: https://example.com/page
+                  expiresAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                    description: Null when the link does not expire; otherwise normalized to UTC.
+                    example: '2026-12-31T23:59:59Z'
+                  clickCount:
+                    type: integer
+                    format: int64
+                    example: 3
+        '404':
+          description: Unknown short code.
